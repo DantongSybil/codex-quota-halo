@@ -1,0 +1,4 @@
+interface:
+  display_name: "安装 Codex 额度光环"
+  short_description: "在 macOS 安装、更新、验证或卸载 Codex 额度悬浮卡片"
+  default_prompt: "Use $install-codex-quota-halo to inspect this repository and install Quota Halo for Codex safely on my Mac."
