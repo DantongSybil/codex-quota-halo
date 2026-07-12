@@ -27,7 +27,7 @@ Codex 会先检查源码，再在本机编译和安装。仓库不使用 `curl |
 需要 macOS 13 或更高版本，以及 Apple Command Line Tools。
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/DantongSybil/codex-quota-halo.git
 cd codex-quota-halo
 ./scripts/install.sh
 ```
