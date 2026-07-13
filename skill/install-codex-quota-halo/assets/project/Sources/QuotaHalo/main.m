@@ -8,10 +8,12 @@ static NSNumber *HaloNumber(id value) {
 }
 
 @interface QuotaSnapshot : NSObject
-@property NSInteger primaryRemaining;
-@property NSInteger secondaryRemaining;
-@property(strong) NSDate *primaryReset;
-@property(strong) NSDate *secondaryReset;
+@property BOOL hasFiveHour;
+@property NSInteger fiveHourRemaining;
+@property(strong) NSDate *fiveHourReset;
+@property BOOL hasWeekly;
+@property NSInteger weeklyRemaining;
+@property(strong) NSDate *weeklyReset;
 @property(strong) NSDate *eventDate;
 @end
 
@@ -26,10 +28,13 @@ static NSNumber *HaloNumber(id value) {
 
 - (NSArray<NSURL *> *)sessionFiles {
     NSFileManager *fileManager = NSFileManager.defaultManager;
-    NSURL *home = fileManager.homeDirectoryForCurrentUser;
+    NSString *override = NSProcessInfo.processInfo.environment[@"QUOTA_HALO_CODEX_HOME"];
+    NSURL *codexHome = override.length
+        ? [NSURL fileURLWithPath:[override stringByExpandingTildeInPath] isDirectory:YES]
+        : [fileManager.homeDirectoryForCurrentUser URLByAppendingPathComponent:@".codex" isDirectory:YES];
     NSArray<NSURL *> *roots = @[
-        [home URLByAppendingPathComponent:@".codex/sessions" isDirectory:YES],
-        [home URLByAppendingPathComponent:@".codex/archived_sessions" isDirectory:YES]
+        [codexHome URLByAppendingPathComponent:@"sessions" isDirectory:YES],
+        [codexHome URLByAppendingPathComponent:@"archived_sessions" isDirectory:YES]
     ];
     NSMutableArray<NSURL *> *files = NSMutableArray.array;
 
@@ -54,6 +59,36 @@ static NSNumber *HaloNumber(id value) {
     return files;
 }
 
+- (BOOL)applyWindow:(NSDictionary *)window
+       fallbackKind:(NSString *)fallbackKind
+         toSnapshot:(QuotaSnapshot *)snapshot {
+    if (![window isKindOfClass:NSDictionary.class]) return NO;
+    NSNumber *used = HaloNumber(window[@"used_percent"]);
+    NSNumber *reset = HaloNumber(window[@"resets_at"]);
+    NSNumber *minutesValue = HaloNumber(window[@"window_minutes"]);
+    if (!used || !reset) return NO;
+
+    NSInteger minutes = minutesValue ? lround(minutesValue.doubleValue) : 0;
+    NSString *kind = nil;
+    if (minutes == 300) kind = @"five_hour";
+    else if (minutes == 10080) kind = @"weekly";
+    else if (minutes == 0) kind = fallbackKind;
+    if (!kind) return NO;
+
+    NSInteger remaining = MAX(0, MIN(100, lround(100.0 - used.doubleValue)));
+    NSDate *resetDate = [NSDate dateWithTimeIntervalSince1970:reset.doubleValue];
+    if ([kind isEqualToString:@"five_hour"]) {
+        snapshot.hasFiveHour = YES;
+        snapshot.fiveHourRemaining = remaining;
+        snapshot.fiveHourReset = resetDate;
+    } else {
+        snapshot.hasWeekly = YES;
+        snapshot.weeklyRemaining = remaining;
+        snapshot.weeklyReset = resetDate;
+    }
+    return YES;
+}
+
 - (QuotaSnapshot *)snapshotFromObject:(NSDictionary *)object {
     NSDictionary *payload = [object[@"payload"] isKindOfClass:NSDictionary.class] ? object[@"payload"] : nil;
     NSDictionary *limits = [payload[@"rate_limits"] isKindOfClass:NSDictionary.class] ? payload[@"rate_limits"] : nil;
@@ -62,12 +97,8 @@ static NSNumber *HaloNumber(id value) {
 
     NSDictionary *primary = [limits[@"primary"] isKindOfClass:NSDictionary.class] ? limits[@"primary"] : nil;
     NSDictionary *secondary = [limits[@"secondary"] isKindOfClass:NSDictionary.class] ? limits[@"secondary"] : nil;
-    NSNumber *primaryUsed = HaloNumber(primary[@"used_percent"]);
-    NSNumber *secondaryUsed = HaloNumber(secondary[@"used_percent"]);
-    NSNumber *primaryReset = HaloNumber(primary[@"resets_at"]);
-    NSNumber *secondaryReset = HaloNumber(secondary[@"resets_at"]);
     NSString *timestamp = [object[@"timestamp"] isKindOfClass:NSString.class] ? object[@"timestamp"] : nil;
-    if (!primaryUsed || !secondaryUsed || !primaryReset || !secondaryReset || !timestamp) return nil;
+    if (!timestamp) return nil;
 
     NSISO8601DateFormatter *formatter = [[NSISO8601DateFormatter alloc] init];
     formatter.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
@@ -79,10 +110,13 @@ static NSNumber *HaloNumber(id value) {
     if (!eventDate) return nil;
 
     QuotaSnapshot *snapshot = [[QuotaSnapshot alloc] init];
-    snapshot.primaryRemaining = MAX(0, MIN(100, lround(100.0 - primaryUsed.doubleValue)));
-    snapshot.secondaryRemaining = MAX(0, MIN(100, lround(100.0 - secondaryUsed.doubleValue)));
-    snapshot.primaryReset = [NSDate dateWithTimeIntervalSince1970:primaryReset.doubleValue];
-    snapshot.secondaryReset = [NSDate dateWithTimeIntervalSince1970:secondaryReset.doubleValue];
+    // Older records used fixed slots without window_minutes. Only use slot
+    // position as a fallback when the record actually contains both windows.
+    NSString *primaryFallback = secondary ? @"five_hour" : nil;
+    NSString *secondaryFallback = primary ? @"weekly" : nil;
+    [self applyWindow:primary fallbackKind:primaryFallback toSnapshot:snapshot];
+    [self applyWindow:secondary fallbackKind:secondaryFallback toSnapshot:snapshot];
+    if (!snapshot.hasFiveHour && !snapshot.hasWeekly) return nil;
     snapshot.eventDate = eventDate;
     return snapshot;
 }
@@ -178,10 +212,12 @@ static NSNumber *HaloNumber(id value) {
         return;
     }
 
-    [self.card updatePrimaryRemaining:snapshot.primaryRemaining
-                   secondaryRemaining:snapshot.secondaryRemaining
-                      primaryDeadline:[self.timeFormatter stringFromDate:snapshot.primaryReset]
-                    secondaryDeadline:[self.dateFormatter stringFromDate:snapshot.secondaryReset]];
+    [self.card updateHasFiveHour:snapshot.hasFiveHour
+              fiveHourRemaining:snapshot.fiveHourRemaining
+               fiveHourDeadline:(snapshot.hasFiveHour ? [self.timeFormatter stringFromDate:snapshot.fiveHourReset] : @"")
+                       hasWeekly:snapshot.hasWeekly
+                  weeklyRemaining:snapshot.weeklyRemaining
+                  weeklyDeadline:(snapshot.hasWeekly ? [self.dateFormatter stringFromDate:snapshot.weeklyReset] : @"")];
 }
 
 - (void)haloCardRequestedRefresh { [self refresh]; }
@@ -197,12 +233,22 @@ static int PrintSnapshot(void) {
     }
 
     NSISO8601DateFormatter *formatter = [[NSISO8601DateFormatter alloc] init];
-    NSDictionary *output = @{
-        @"primary_remaining": @(snapshot.primaryRemaining),
-        @"secondary_remaining": @(snapshot.secondaryRemaining),
-        @"primary_reset": [formatter stringFromDate:snapshot.primaryReset],
-        @"secondary_reset": [formatter stringFromDate:snapshot.secondaryReset]
-    };
+    NSMutableDictionary *output = [@{
+        @"mode": (snapshot.hasFiveHour && snapshot.hasWeekly) ? @"dual" : (snapshot.hasWeekly ? @"weekly_only" : @"five_hour_only"),
+        @"event_time": [formatter stringFromDate:snapshot.eventDate]
+    } mutableCopy];
+    if (snapshot.hasFiveHour) {
+        output[@"five_hour"] = @{
+            @"remaining": @(snapshot.fiveHourRemaining),
+            @"reset": [formatter stringFromDate:snapshot.fiveHourReset]
+        };
+    }
+    if (snapshot.hasWeekly) {
+        output[@"weekly"] = @{
+            @"remaining": @(snapshot.weeklyRemaining),
+            @"reset": [formatter stringFromDate:snapshot.weeklyReset]
+        };
+    }
     NSData *data = [NSJSONSerialization dataWithJSONObject:output options:NSJSONWritingPrettyPrinted error:nil];
     fwrite(data.bytes, 1, data.length, stdout);
     fputc('\n', stdout);

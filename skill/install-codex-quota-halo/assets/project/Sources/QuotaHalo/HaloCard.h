@@ -10,10 +10,12 @@
 @property(nonatomic, readonly) BOOL collapsed;
 @property(nonatomic, weak) id<HaloCardControllerDelegate> delegate;
 - (instancetype)init;
-- (void)updatePrimaryRemaining:(NSInteger)primaryRemaining
-            secondaryRemaining:(NSInteger)secondaryRemaining
-               primaryDeadline:(NSString *)primaryDeadline
-             secondaryDeadline:(NSString *)secondaryDeadline;
+- (void)updateHasFiveHour:(BOOL)hasFiveHour
+        fiveHourRemaining:(NSInteger)fiveHourRemaining
+         fiveHourDeadline:(NSString *)fiveHourDeadline
+                hasWeekly:(BOOL)hasWeekly
+          weeklyRemaining:(NSInteger)weeklyRemaining
+           weeklyDeadline:(NSString *)weeklyDeadline;
 - (void)showUnavailable;
 - (void)setEnabledAndUpdate:(BOOL)enabled;
 - (void)toggleCollapsed;

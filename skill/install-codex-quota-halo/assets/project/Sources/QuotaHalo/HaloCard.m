@@ -181,16 +181,26 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
 @end
 
 @interface HaloOrbRingsView : NSView
-@property NSInteger primaryRemaining;
-@property NSInteger secondaryRemaining;
-- (void)updatePrimary:(NSInteger)primary secondary:(NSInteger)secondary;
+@property BOOL hasFiveHour;
+@property BOOL hasWeekly;
+@property NSInteger fiveHourRemaining;
+@property NSInteger weeklyRemaining;
+- (void)updateHasFiveHour:(BOOL)hasFiveHour
+        fiveHourRemaining:(NSInteger)fiveHourRemaining
+                hasWeekly:(BOOL)hasWeekly
+          weeklyRemaining:(NSInteger)weeklyRemaining;
 @end
 
 @implementation HaloOrbRingsView
 - (BOOL)isOpaque { return NO; }
-- (void)updatePrimary:(NSInteger)primary secondary:(NSInteger)secondary {
-    self.primaryRemaining = primary;
-    self.secondaryRemaining = secondary;
+- (void)updateHasFiveHour:(BOOL)hasFiveHour
+        fiveHourRemaining:(NSInteger)fiveHourRemaining
+                hasWeekly:(BOOL)hasWeekly
+          weeklyRemaining:(NSInteger)weeklyRemaining {
+    self.hasFiveHour = hasFiveHour;
+    self.hasWeekly = hasWeekly;
+    self.fiveHourRemaining = fiveHourRemaining;
+    self.weeklyRemaining = weeklyRemaining;
     self.needsDisplay = YES;
 }
 - (void)drawArcWithCenter:(NSPoint)center radius:(CGFloat)radius progress:(CGFloat)progress color:(NSColor *)color lineWidth:(CGFloat)lineWidth {
@@ -211,10 +221,16 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
     NSPoint center = NSMakePoint(NSMidX(self.bounds), NSMidY(self.bounds));
-    [self drawArcWithCenter:center radius:18 progress:self.primaryRemaining / 100.0
-                      color:[NSColor colorWithSRGBRed:0.30 green:0.63 blue:1 alpha:1] lineWidth:5];
-    [self drawArcWithCenter:center radius:10.5 progress:self.secondaryRemaining / 100.0
-                      color:[NSColor colorWithSRGBRed:0.62 green:0.43 blue:0.96 alpha:1] lineWidth:4.5];
+    NSColor *blue = [NSColor colorWithSRGBRed:0.30 green:0.63 blue:1 alpha:1];
+    NSColor *purple = [NSColor colorWithSRGBRed:0.62 green:0.43 blue:0.96 alpha:1];
+    if (self.hasFiveHour && self.hasWeekly) {
+        [self drawArcWithCenter:center radius:18 progress:self.fiveHourRemaining / 100.0 color:blue lineWidth:5];
+        [self drawArcWithCenter:center radius:10.5 progress:self.weeklyRemaining / 100.0 color:purple lineWidth:4.5];
+    } else if (self.hasWeekly) {
+        [self drawArcWithCenter:center radius:16 progress:self.weeklyRemaining / 100.0 color:purple lineWidth:5.5];
+    } else if (self.hasFiveHour) {
+        [self drawArcWithCenter:center radius:16 progress:self.fiveHourRemaining / 100.0 color:blue lineWidth:5.5];
+    }
 }
 @end
 
@@ -231,11 +247,18 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
 @property(strong) NSView *divider;
 @property(strong) HaloResizeGripView *gripView;
 @property(strong) HaloGlassOverlayView *glassOverlay;
+@property BOOL hasFiveHour;
+@property BOOL hasWeekly;
 @property NSPoint mouseDownScreenPoint;
 @property NSRect mouseDownWindowFrame;
 @property BOOL resizing;
 @property BOOL moved;
-- (void)updatePrimary:(NSInteger)primary secondary:(NSInteger)secondary primaryDeadline:(NSString *)primaryDeadline secondaryDeadline:(NSString *)secondaryDeadline;
+- (void)updateHasFiveHour:(BOOL)hasFiveHour
+        fiveHourRemaining:(NSInteger)fiveHourRemaining
+         fiveHourDeadline:(NSString *)fiveHourDeadline
+                hasWeekly:(BOOL)hasWeekly
+          weeklyRemaining:(NSInteger)weeklyRemaining
+           weeklyDeadline:(NSString *)weeklyDeadline;
 - (void)showUnavailable;
 @end
 
@@ -276,6 +299,8 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
     self.divider.wantsLayer = YES;
     self.divider.layer.backgroundColor = [NSColor colorWithWhite:1 alpha:0.48].CGColor;
     self.gripView = [[HaloResizeGripView alloc] initWithFrame:NSMakeRect(0, 0, 34, 30)];
+    self.hasFiveHour = YES;
+    self.hasWeekly = YES;
 
     for (NSView *view in @[self.primaryName, self.secondaryName, self.primaryPercent, self.secondaryPercent,
                            self.primaryDeadline, self.secondaryDeadline, self.primaryBar, self.secondaryBar,
@@ -303,6 +328,7 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
     CGFloat percentY = Clamp(height * 0.30, 22, 57);
     CGFloat barY = Clamp(height * 0.115, 8, 21);
     CGFloat barHeight = Clamp(height * 0.045, 4, 8);
+    BOOL dual = self.hasFiveHour && self.hasWeekly;
 
     self.layer.cornerRadius = height / 2.0;
     self.primaryName.font = [NSFont systemFontOfSize:labelSize weight:NSFontWeightMedium];
@@ -318,18 +344,40 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
     self.primaryDeadline.textColor = NSColor.secondaryLabelColor;
     self.secondaryDeadline.textColor = NSColor.secondaryLabelColor;
 
-    CGFloat nameWidth = columnWidth * 0.40;
-    CGFloat deadlineX = columnWidth * 0.51;
-    CGFloat deadlineWidth = columnWidth - deadlineX - padding;
-    self.primaryName.frame = NSMakeRect(padding, labelY, nameWidth, MAX(14, labelSize + 5));
-    self.secondaryName.frame = NSMakeRect(columnWidth + padding, labelY, nameWidth, MAX(14, labelSize + 5));
-    self.primaryPercent.frame = NSMakeRect(padding, percentY, columnWidth * 0.54, percentSize + 6);
-    self.secondaryPercent.frame = NSMakeRect(columnWidth + padding, percentY, columnWidth * 0.54, percentSize + 6);
-    self.primaryDeadline.frame = NSMakeRect(deadlineX, percentY + 2, deadlineWidth, MAX(14, deadlineSize + 5));
-    self.secondaryDeadline.frame = NSMakeRect(columnWidth + deadlineX, percentY + 2, deadlineWidth, MAX(14, deadlineSize + 5));
-    self.primaryBar.frame = NSMakeRect(padding, barY, columnWidth - padding * 2, barHeight);
-    self.secondaryBar.frame = NSMakeRect(columnWidth + padding, barY, columnWidth - padding * 2, barHeight);
-    self.divider.frame = NSMakeRect(columnWidth - 0.5, 12, 1, MAX(20, height - 24));
+    self.primaryName.hidden = !self.hasFiveHour;
+    self.primaryPercent.hidden = !self.hasFiveHour;
+    self.primaryDeadline.hidden = !self.hasFiveHour;
+    self.primaryBar.hidden = !self.hasFiveHour;
+    self.secondaryName.hidden = !self.hasWeekly;
+    self.secondaryPercent.hidden = !self.hasWeekly;
+    self.secondaryDeadline.hidden = !self.hasWeekly;
+    self.secondaryBar.hidden = !self.hasWeekly;
+    self.divider.hidden = !dual;
+
+    if (dual) {
+        CGFloat nameWidth = columnWidth * 0.40;
+        CGFloat deadlineX = columnWidth * 0.51;
+        CGFloat deadlineWidth = columnWidth - deadlineX - padding;
+        self.primaryName.frame = NSMakeRect(padding, labelY, nameWidth, MAX(14, labelSize + 5));
+        self.secondaryName.frame = NSMakeRect(columnWidth + padding, labelY, nameWidth, MAX(14, labelSize + 5));
+        self.primaryPercent.frame = NSMakeRect(padding, percentY, columnWidth * 0.54, percentSize + 6);
+        self.secondaryPercent.frame = NSMakeRect(columnWidth + padding, percentY, columnWidth * 0.54, percentSize + 6);
+        self.primaryDeadline.frame = NSMakeRect(deadlineX, percentY + 2, deadlineWidth, MAX(14, deadlineSize + 5));
+        self.secondaryDeadline.frame = NSMakeRect(columnWidth + deadlineX, percentY + 2, deadlineWidth, MAX(14, deadlineSize + 5));
+        self.primaryBar.frame = NSMakeRect(padding, barY, columnWidth - padding * 2, barHeight);
+        self.secondaryBar.frame = NSMakeRect(columnWidth + padding, barY, columnWidth - padding * 2, barHeight);
+        self.divider.frame = NSMakeRect(columnWidth - 0.5, 12, 1, MAX(20, height - 24));
+    } else {
+        NSTextField *name = self.hasWeekly ? self.secondaryName : self.primaryName;
+        NSTextField *percent = self.hasWeekly ? self.secondaryPercent : self.primaryPercent;
+        NSTextField *deadline = self.hasWeekly ? self.secondaryDeadline : self.primaryDeadline;
+        GradientQuotaBar *bar = self.hasWeekly ? self.secondaryBar : self.primaryBar;
+        name.frame = NSMakeRect(padding, labelY, width * 0.32, MAX(14, labelSize + 5));
+        percent.frame = NSMakeRect(padding, percentY, width * 0.58, percentSize + 6);
+        CGFloat deadlineX = width * 0.55;
+        deadline.frame = NSMakeRect(deadlineX, percentY + 2, width - deadlineX - padding, MAX(14, deadlineSize + 5));
+        bar.frame = NSMakeRect(padding, barY, width - padding * 2, barHeight);
+    }
     CGFloat gripScale = Clamp(height / 130.0, 0.72, 1.0);
     self.gripView.frame = NSMakeRect(width - 36 * gripScale, height - 34 * gripScale, 34 * gripScale, 30 * gripScale);
 }
@@ -341,19 +389,28 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
     return @[[NSColor colorWithSRGBRed:0.47 green:0.35 blue:0.98 alpha:1], [NSColor colorWithSRGBRed:0.76 green:0.43 blue:1 alpha:1]];
 }
 
-- (void)updatePrimary:(NSInteger)primary secondary:(NSInteger)secondary primaryDeadline:(NSString *)primaryDeadline secondaryDeadline:(NSString *)secondaryDeadline {
-    self.primaryPercent.stringValue = [NSString stringWithFormat:@"%ld%%", primary];
-    self.secondaryPercent.stringValue = [NSString stringWithFormat:@"%ld%%", secondary];
-    self.primaryDeadline.stringValue = primaryDeadline;
-    self.secondaryDeadline.stringValue = secondaryDeadline;
-    NSArray<NSColor *> *primaryColors = [self colorsForRemaining:primary primary:YES];
-    NSArray<NSColor *> *secondaryColors = [self colorsForRemaining:secondary primary:NO];
-    [self.primaryBar setProgress:primary / 100.0 start:primaryColors[0] end:primaryColors[1]];
-    [self.secondaryBar setProgress:secondary / 100.0 start:secondaryColors[0] end:secondaryColors[1]];
+- (void)updateHasFiveHour:(BOOL)hasFiveHour
+        fiveHourRemaining:(NSInteger)fiveHourRemaining
+         fiveHourDeadline:(NSString *)fiveHourDeadline
+                hasWeekly:(BOOL)hasWeekly
+          weeklyRemaining:(NSInteger)weeklyRemaining
+           weeklyDeadline:(NSString *)weeklyDeadline {
+    self.hasFiveHour = hasFiveHour;
+    self.hasWeekly = hasWeekly;
+    self.primaryPercent.stringValue = [NSString stringWithFormat:@"%ld%%", fiveHourRemaining];
+    self.secondaryPercent.stringValue = [NSString stringWithFormat:@"%ld%%", weeklyRemaining];
+    self.primaryDeadline.stringValue = fiveHourDeadline;
+    self.secondaryDeadline.stringValue = weeklyDeadline;
+    NSArray<NSColor *> *fiveHourColors = [self colorsForRemaining:fiveHourRemaining primary:YES];
+    NSArray<NSColor *> *weeklyColors = [self colorsForRemaining:weeklyRemaining primary:NO];
+    [self.primaryBar setProgress:fiveHourRemaining / 100.0 start:fiveHourColors[0] end:fiveHourColors[1]];
+    [self.secondaryBar setProgress:weeklyRemaining / 100.0 start:weeklyColors[0] end:weeklyColors[1]];
     self.needsLayout = YES;
 }
 
 - (void)showUnavailable {
+    self.hasFiveHour = YES;
+    self.hasWeekly = YES;
     self.primaryPercent.stringValue = @"--%";
     self.secondaryPercent.stringValue = @"--%";
     self.primaryDeadline.stringValue = @"等待数据";
@@ -397,14 +454,15 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
 
 @interface HaloOrbView : NSVisualEffectView
 @property(weak) id<HaloFloatingSurfaceDelegate> interactionDelegate;
-@property NSInteger primaryRemaining;
-@property NSInteger secondaryRemaining;
 @property NSPoint mouseDownScreenPoint;
 @property NSRect mouseDownWindowFrame;
 @property BOOL moved;
 @property(strong) HaloOrbRingsView *ringsView;
 @property(strong) HaloGlassOverlayView *glassOverlay;
-- (void)updatePrimary:(NSInteger)primary secondary:(NSInteger)secondary;
+- (void)updateHasFiveHour:(BOOL)hasFiveHour
+        fiveHourRemaining:(NSInteger)fiveHourRemaining
+                hasWeekly:(BOOL)hasWeekly
+          weeklyRemaining:(NSInteger)weeklyRemaining;
 @end
 
 @implementation HaloOrbView
@@ -433,10 +491,14 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
 - (NSMenu *)menuForEvent:(NSEvent *)event { return self.menu; }
 - (void)rightMouseDown:(NSEvent *)event { [NSMenu popUpContextMenu:self.menu withEvent:event forView:self]; }
 
-- (void)updatePrimary:(NSInteger)primary secondary:(NSInteger)secondary {
-    self.primaryRemaining = primary;
-    self.secondaryRemaining = secondary;
-    [self.ringsView updatePrimary:primary secondary:secondary];
+- (void)updateHasFiveHour:(BOOL)hasFiveHour
+        fiveHourRemaining:(NSInteger)fiveHourRemaining
+                hasWeekly:(BOOL)hasWeekly
+          weeklyRemaining:(NSInteger)weeklyRemaining {
+    [self.ringsView updateHasFiveHour:hasFiveHour
+                   fiveHourRemaining:fiveHourRemaining
+                           hasWeekly:hasWeekly
+                     weeklyRemaining:weeklyRemaining];
 }
 
 - (void)mouseDown:(NSEvent *)event {
@@ -717,17 +779,26 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
     [self saveCurrentFrame];
 }
 
-- (void)updatePrimaryRemaining:(NSInteger)primaryRemaining
-            secondaryRemaining:(NSInteger)secondaryRemaining
-               primaryDeadline:(NSString *)primaryDeadline
-             secondaryDeadline:(NSString *)secondaryDeadline {
-    [self.capsuleView updatePrimary:primaryRemaining secondary:secondaryRemaining
-                    primaryDeadline:primaryDeadline secondaryDeadline:secondaryDeadline];
-    [self.orbView updatePrimary:primaryRemaining secondary:secondaryRemaining];
+- (void)updateHasFiveHour:(BOOL)hasFiveHour
+        fiveHourRemaining:(NSInteger)fiveHourRemaining
+         fiveHourDeadline:(NSString *)fiveHourDeadline
+                hasWeekly:(BOOL)hasWeekly
+          weeklyRemaining:(NSInteger)weeklyRemaining
+           weeklyDeadline:(NSString *)weeklyDeadline {
+    [self.capsuleView updateHasFiveHour:hasFiveHour
+                     fiveHourRemaining:fiveHourRemaining
+                      fiveHourDeadline:fiveHourDeadline
+                             hasWeekly:hasWeekly
+                       weeklyRemaining:weeklyRemaining
+                        weeklyDeadline:weeklyDeadline];
+    [self.orbView updateHasFiveHour:hasFiveHour
+                 fiveHourRemaining:fiveHourRemaining
+                         hasWeekly:hasWeekly
+                   weeklyRemaining:weeklyRemaining];
 }
 
 - (void)showUnavailable {
     [self.capsuleView showUnavailable];
-    [self.orbView updatePrimary:0 secondary:0];
+    [self.orbView updateHasFiveHour:NO fiveHourRemaining:0 hasWeekly:NO weeklyRemaining:0];
 }
 @end
