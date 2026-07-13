@@ -57,7 +57,7 @@ Confirm all of the following:
 2. Its bundle identifier is `local.codex.quota-halo`.
 3. Its executable is `QuotaHalo`.
 4. The launch agent exists and is loaded.
-5. Running the executable with `--print` returns both remaining percentages and reset times.
+5. Running the executable with `--print` returns the current quota mode (`dual`, `weekly_only`, or `five_hour_only`) and the available percentages and reset times.
 6. With ChatGPT/Codex in the foreground, the floating card appears near the lower-right edge.
 7. No new macOS menu-bar item appears.
 
