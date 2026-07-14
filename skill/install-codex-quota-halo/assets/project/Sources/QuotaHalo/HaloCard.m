@@ -530,6 +530,7 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
 @property NSSize expandedSize;
 @property BOOL movingProgrammatically;
 @property(strong) NSTimer *visibilityTimer;
+@property(strong) NSTimer *hideTimer;
 @property(strong) NSMenu *contextMenu;
 @property(strong) NSMenuItem *collapseMenuItem;
 @property BOOL contextMenuOpen;
@@ -593,6 +594,7 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
 
 - (void)dealloc {
     [self.visibilityTimer invalidate];
+    [self.hideTimer invalidate];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
     [NSNotificationCenter.defaultCenter removeObserver:self];
 }
@@ -659,9 +661,30 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
     return [NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier isEqualToString:@"com.openai.codex"];
 }
 
+- (void)hideIfStillInactive:(NSTimer *)timer {
+    (void)timer;
+    self.hideTimer = nil;
+    if (!self.isCodexFrontmost && !self.contextMenuOpen) {
+        [self.panel orderOut:nil];
+    }
+}
+
 - (void)updateVisibility {
-    if (self.enabled && (self.isCodexFrontmost || self.contextMenuOpen)) [self.panel orderFrontRegardless];
-    else [self.panel orderOut:nil];
+    BOOL shouldShow = self.enabled && (self.isCodexFrontmost || self.contextMenuOpen);
+    if (shouldShow) {
+        [self.hideTimer invalidate];
+        self.hideTimer = nil;
+        [self.panel orderFrontRegardless];
+    } else if (!self.hideTimer) {
+        // macOS can briefly report a helper, dialog, or WindowServer as the
+        // frontmost app while Codex changes spaces/full-screen state. Delay
+        // hiding so the card does not flicker or get stuck out of view.
+        self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:1.5
+                                                            target:self
+                                                          selector:@selector(hideIfStillInactive:)
+                                                          userInfo:nil
+                                                           repeats:NO];
+    }
 }
 
 - (void)frontmostChanged:(NSNotification *)notification { [self updateVisibility]; }
