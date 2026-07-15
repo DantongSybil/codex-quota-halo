@@ -28,6 +28,8 @@ plutil -insert Label -string "$LABEL" "$PLIST"
 plutil -insert ProgramArguments -array "$PLIST"
 plutil -insert ProgramArguments.0 -string "$TARGET_APP/Contents/MacOS/$EXECUTABLE_NAME" "$PLIST"
 plutil -insert RunAtLoad -bool true "$PLIST"
+plutil -insert KeepAlive -dictionary "$PLIST"
+plutil -insert KeepAlive.SuccessfulExit -bool false "$PLIST"
 plutil -insert ProcessType -string Interactive "$PLIST"
 chmod 644 "$PLIST"
 
