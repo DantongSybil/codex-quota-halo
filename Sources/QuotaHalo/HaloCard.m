@@ -8,6 +8,7 @@ static NSString * const HaloCollapsedXKey = @"QuotaHaloCollapsedX";
 static NSString * const HaloCollapsedYKey = @"QuotaHaloCollapsedY";
 static NSString * const HaloWidthKey = @"QuotaHaloWidth";
 static NSString * const HaloHeightKey = @"QuotaHaloHeight";
+static NSString * const HaloOrbQuotaPreferenceKey = @"QuotaHaloOrbQuotaPreference";
 static const CGFloat HaloMinWidth = 280;
 static const CGFloat HaloMinHeight = 88;
 static const CGFloat HaloMaxWidth = 620;
@@ -15,6 +16,11 @@ static const CGFloat HaloMaxHeight = 220;
 static const CGFloat HaloSurfaceInset = 9;
 static const CGFloat HaloOrbVisibleSize = 52;
 static const CGFloat HaloOrbPanelSize = 70;
+
+typedef NS_ENUM(NSInteger, HaloOrbQuotaPreference) {
+    HaloOrbQuotaPreferenceWeekly,
+    HaloOrbQuotaPreferenceFiveHour,
+};
 
 static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
     return MAX(minimum, MIN(maximum, value));
@@ -185,6 +191,7 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
 @property BOOL hasWeekly;
 @property NSInteger fiveHourRemaining;
 @property NSInteger weeklyRemaining;
+@property HaloOrbQuotaPreference quotaPreference;
 - (void)updateHasFiveHour:(BOOL)hasFiveHour
         fiveHourRemaining:(NSInteger)fiveHourRemaining
                 hasWeekly:(BOOL)hasWeekly
@@ -231,6 +238,22 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
     } else if (self.hasFiveHour) {
         [self drawArcWithCenter:center radius:16 progress:self.fiveHourRemaining / 100.0 color:blue lineWidth:5.5];
     }
+
+    BOOL hasDisplayedValue = self.hasFiveHour || self.hasWeekly;
+    BOOL displayWeekly = self.hasWeekly &&
+        (self.quotaPreference == HaloOrbQuotaPreferenceWeekly || !self.hasFiveHour);
+    NSInteger displayedRemaining = displayWeekly ? self.weeklyRemaining : self.fiveHourRemaining;
+    NSColor *textColor = hasDisplayedValue ? (displayWeekly ? purple : blue) : NSColor.secondaryLabelColor;
+    NSString *value = hasDisplayedValue ? [NSString stringWithFormat:@"%ld", displayedRemaining] : @"--";
+    CGFloat fontSize = (self.hasFiveHour && self.hasWeekly) ? 8.5 : 10.5;
+    NSDictionary *attributes = @{
+        NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:fontSize weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName: textColor
+    };
+    NSSize valueSize = [value sizeWithAttributes:attributes];
+    [value drawAtPoint:NSMakePoint(center.x - valueSize.width / 2.0,
+                                   center.y - valueSize.height / 2.0)
+         withAttributes:attributes];
 }
 @end
 
@@ -459,6 +482,7 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
 @property BOOL moved;
 @property(strong) HaloOrbRingsView *ringsView;
 @property(strong) HaloGlassOverlayView *glassOverlay;
+- (void)setQuotaPreference:(HaloOrbQuotaPreference)quotaPreference;
 - (void)updateHasFiveHour:(BOOL)hasFiveHour
         fiveHourRemaining:(NSInteger)fiveHourRemaining
                 hasWeekly:(BOOL)hasWeekly
@@ -501,6 +525,11 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
                      weeklyRemaining:weeklyRemaining];
 }
 
+- (void)setQuotaPreference:(HaloOrbQuotaPreference)quotaPreference {
+    self.ringsView.quotaPreference = quotaPreference;
+    self.ringsView.needsDisplay = YES;
+}
+
 - (void)mouseDown:(NSEvent *)event {
     self.mouseDownScreenPoint = NSEvent.mouseLocation;
     self.mouseDownWindowFrame = self.window.frame;
@@ -533,6 +562,9 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
 @property(strong) NSTimer *hideTimer;
 @property(strong) NSMenu *contextMenu;
 @property(strong) NSMenuItem *collapseMenuItem;
+@property(strong) NSMenuItem *weeklyOrbQuotaMenuItem;
+@property(strong) NSMenuItem *fiveHourOrbQuotaMenuItem;
+@property HaloOrbQuotaPreference orbQuotaPreference;
 @property BOOL contextMenuOpen;
 @end
 
@@ -544,6 +576,10 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     self.enabled = [defaults objectForKey:HaloEnabledKey] ? [defaults boolForKey:HaloEnabledKey] : YES;
     self.collapsed = [defaults boolForKey:HaloCollapsedKey];
+    NSInteger savedQuotaPreference = [defaults integerForKey:HaloOrbQuotaPreferenceKey];
+    self.orbQuotaPreference = savedQuotaPreference == HaloOrbQuotaPreferenceFiveHour
+        ? HaloOrbQuotaPreferenceFiveHour
+        : HaloOrbQuotaPreferenceWeekly;
     CGFloat width = [defaults objectForKey:HaloWidthKey] ? [defaults doubleForKey:HaloWidthKey] : 340;
     CGFloat height = [defaults objectForKey:HaloHeightKey] ? [defaults doubleForKey:HaloHeightKey] : 104;
     self.expandedSize = NSMakeSize(Clamp(width, HaloMinWidth, HaloMaxWidth),
@@ -570,6 +606,7 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
                                                                       circular:NO];
     self.orbView = [[HaloOrbView alloc] initWithFrame:NSMakeRect(0, 0, HaloOrbVisibleSize, HaloOrbVisibleSize)];
     self.orbView.interactionDelegate = self;
+    [self.orbView setQuotaPreference:self.orbQuotaPreference];
     self.orbContainer = [[HaloSurfaceContainerView alloc] initWithFrame:NSMakeRect(0, 0, HaloOrbPanelSize, HaloOrbPanelSize)
                                                                surfaceView:self.orbView
                                                                   circular:YES];
@@ -738,6 +775,17 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
     self.collapseMenuItem.target = self;
     [self.contextMenu addItem:self.collapseMenuItem];
 
+    NSMenuItem *orbQuotaMenuItem = [[NSMenuItem alloc] initWithTitle:@"收起时显示" action:nil keyEquivalent:@""];
+    NSMenu *orbQuotaMenu = [[NSMenu alloc] initWithTitle:@"收起时显示"];
+    self.weeklyOrbQuotaMenuItem = [[NSMenuItem alloc] initWithTitle:@"周额度" action:@selector(contextShowWeeklyQuota:) keyEquivalent:@""];
+    self.weeklyOrbQuotaMenuItem.target = self;
+    [orbQuotaMenu addItem:self.weeklyOrbQuotaMenuItem];
+    self.fiveHourOrbQuotaMenuItem = [[NSMenuItem alloc] initWithTitle:@"5 小时额度" action:@selector(contextShowFiveHourQuota:) keyEquivalent:@""];
+    self.fiveHourOrbQuotaMenuItem.target = self;
+    [orbQuotaMenu addItem:self.fiveHourOrbQuotaMenuItem];
+    orbQuotaMenuItem.submenu = orbQuotaMenu;
+    [self.contextMenu addItem:orbQuotaMenuItem];
+
     NSMenuItem *reset = [[NSMenuItem alloc] initWithTitle:@"重置悬浮位置" action:@selector(contextReset:) keyEquivalent:@""];
     reset.target = self;
     [self.contextMenu addItem:reset];
@@ -750,14 +798,33 @@ static CGFloat Clamp(CGFloat value, CGFloat minimum, CGFloat maximum) {
     self.capsuleView.menu = self.contextMenu;
     self.orbView.menu = self.contextMenu;
     [self updateContextMenuTitle];
+    [self updateOrbQuotaMenuState];
 }
 
 - (void)updateContextMenuTitle {
     self.collapseMenuItem.title = self.collapsed ? @"展开额度卡片" : @"收起为漂浮球";
 }
 
+- (void)updateOrbQuotaMenuState {
+    self.weeklyOrbQuotaMenuItem.state = self.orbQuotaPreference == HaloOrbQuotaPreferenceWeekly
+        ? NSControlStateValueOn
+        : NSControlStateValueOff;
+    self.fiveHourOrbQuotaMenuItem.state = self.orbQuotaPreference == HaloOrbQuotaPreferenceFiveHour
+        ? NSControlStateValueOn
+        : NSControlStateValueOff;
+}
+
+- (void)selectOrbQuotaPreference:(HaloOrbQuotaPreference)quotaPreference {
+    self.orbQuotaPreference = quotaPreference;
+    [NSUserDefaults.standardUserDefaults setInteger:quotaPreference forKey:HaloOrbQuotaPreferenceKey];
+    [self.orbView setQuotaPreference:quotaPreference];
+    [self updateOrbQuotaMenuState];
+}
+
 - (void)contextRefresh:(id)sender { [self.delegate haloCardRequestedRefresh]; }
 - (void)contextToggleCollapsed:(id)sender { [self toggleCollapsed]; }
+- (void)contextShowWeeklyQuota:(id)sender { [self selectOrbQuotaPreference:HaloOrbQuotaPreferenceWeekly]; }
+- (void)contextShowFiveHourQuota:(id)sender { [self selectOrbQuotaPreference:HaloOrbQuotaPreferenceFiveHour]; }
 - (void)contextReset:(id)sender { [self resetPosition]; }
 - (void)contextQuit:(id)sender { [self.delegate haloCardRequestedQuit]; }
 
